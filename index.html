@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Turn My Room into a Dollhouse</title>
+<meta name="description" content="Drop in a 3D scan of your room and get a tiny dollhouse you can spin, light and share. Nothing leaves your device.">
+<meta name="theme-color" content="#1f6b5c">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Turn My Room into a Dollhouse">
+<meta property="og:description" content="Drop in a 3D scan of your room and get a tiny dollhouse you can spin, light and share.">
+<meta property="og:url" content="https://quentin-drucker.github.io/turn-my-room-into-a-dollhouse/">
+<meta property="og:image" content="https://quentin-drucker.github.io/turn-my-room-into-a-dollhouse/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f6b5c'/><path d='M6 14 16 6l10 8v12H6z' fill='%23ffd65a'/><path d='M13 26v-7h6v7z' fill='%2317233c'/></svg>">
+<!-- Inline so the loading sheet is styled before any script or stylesheet arrives -->
+<style>
+  html { background: #1f6b5c; }
+  #loading { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: 18px; color: #ffd65a; font: 600 15px/1.4 system-ui, sans-serif;
+    background: #1f6b5c repeating-linear-gradient(0deg, #ffd65a22 0 1px, #0000 1px 34px) 0 0; transition: opacity .5s; }
+  #loading::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, #ffd65a22 0 1px, #0000 1px 34px); }
+  #loading > * { position: relative; }
+  #loading svg { width: min(230px, 56vw); overflow: visible; }
+  #loading path { fill: none; stroke: #ffd65a; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--p, 0)); transition: stroke-dashoffset .4s; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  #loading button { min-height: 44px; padding: 0 18px; border: 2px solid #ffd65a; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="loading" role="status">
+  <svg viewBox="0 0 200 150" aria-hidden="true">
+    <path pathLength="1" d="M20 60v80h160V60L100 10z"/><path pathLength="1" d="M20 60h160M100 60v80M20 100h160"/>
+    <path pathLength="1" d="M40 100V78h26v22M124 140v-28h22v28M44 140v-16h34v16M120 88h40"/>
+  </svg>
+  <span id="loading-text">Cutting out the walls</span>
+  <button id="loading-skip" type="button" hidden>Skip the wait</button>
+</div>
+
+<canvas id="view" tabindex="0" aria-label="Your dollhouse on a turntable. Arrow keys turn it, plus and minus zoom."></canvas>
+<div id="drop" hidden><p>Let go to build this room</p></div>
+
+<header id="tag">
+  <h1>Turn My Room into a Dollhouse</h1>
+  <input id="title" maxlength="60" aria-label="Name of this room" autocomplete="off" spellcheck="false">
+  <p id="dims"></p>
+</header>
+
+<nav id="main" aria-label="Main">
+  <button id="bring" class="big yellow">Bring your room</button>
+  <button id="share" class="big blue">Share</button>
+</nav>
+<nav id="side" aria-label="Tools">
+  <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg>Undo</button>
+  <button id="reset"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2-5M7 3v4h4"/></svg>Reset</button>
+  <button id="adjust" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg>Adjust</button>
+  <button id="sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="waves" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>Sound</button>
+  <button id="help"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.5 2.600c-1 .6-1.5 1.200-1.5 2.400M12 18v.1"/></svg>Help</button>
+</nav>
+
+<section id="panel" class="card" aria-label="Adjust" hidden>
+  <header><h2>Adjust</h2><button class="close" aria-label="Close">×</button></header>
+  <label>Miniature blur <input type="range" id="blur" min="0" max="1" step="0.01"></label>
+  <label id="paint-row">Hand-painted look <input type="range" id="paint" min="0" max="1" step="0.01"></label>
+  <label>Volume <input type="range" id="volume" min="0" max="1" step="0.01"></label>
+  <label class="check"><input type="checkbox" id="auto"> Keep it turning</label>
+  <div id="scan-tools" hidden>
+    <button id="quarter" class="plain">Turn the room a quarter</button>
+    <button id="tip" class="plain">Lying on its side? Tip it</button>
+    <button id="raw" class="plain">Hold to see the raw scan</button>
+  </div>
+</section>
+
+<div id="held-tools" class="card" hidden>
+  <button id="turn-piece">Turn</button><button id="light-piece">Light</button><button id="away-piece">Put away</button>
+</div>
+
+<footer id="dock">
+  <div id="rooms" role="group" aria-label="Rooms"></div>
+  <div id="tray" role="group" aria-label="Tiny things to put in the room"></div>
+  <label id="time"><span id="clock">4 pm</span>
+    <input type="range" id="hour" min="6" max="24" step="0.05" aria-label="Time of day">
+    <span class="rule" aria-hidden="true"><i>6 am</i><i>9</i><i>noon</i><i>3</i><i>6 pm</i><i>9</i><i>12</i></span>
+  </label>
+</footer>
+<p id="toast" role="status"></p>
+
+<dialog id="welcome">
+  <button class="close" aria-label="Close">×</button>
+  <h2>Your room, small enough to pick up</h2>
+  <p>Scan a room with your phone and this bench turns it into a miniature: straightened, trimmed and set on a turntable. Arrange it, light it, and send it to someone who misses the place. The scan never leaves your device.</p>
+  <div class="how">
+    <section><h3>What you see</h3><ul>
+      <li>The model is shown at 1:24, next to real tools for size.</li>
+      <li>Walls fold down when they get in your way.</li>
+      <li>The yellow ruler is the day: slide it from morning to midnight.</li></ul></section>
+    <section class="mouse"><h3>With a mouse</h3><ul>
+      <li><b>Drag the house</b> to spin it</li><li><b>Drag a piece</b> to move it, <b>click</b> it for more; scroll while holding to turn it</li>
+      <li><b>Drag the bench</b> to slide the view</li><li><b>Right-drag</b> to look around, <b>scroll</b> to zoom</li>
+      <li><b>← →</b> spin, <b>+ −</b> zoom, <b>Ctrl Z</b> undo, <b>Delete</b> puts a piece away</li></ul></section>
+    <section class="touch"><h3>On a phone or tablet</h3><ul>
+      <li><b>Drag the house</b> to spin it</li><li><b>Drag a piece</b> to move it, <b>tap</b> it for more</li>
+      <li><b>Pull a piece up</b> out of the tray</li><li><b>One finger on the bench</b> slides the view</li>
+      <li><b>Two fingers</b> pinch to zoom, slide to look around</li></ul></section>
+  </div>
+  <div class="row"><button class="big yellow" id="start" autofocus>Start playing</button><button class="plain" id="start-scan">I have a scan</button></div>
+</dialog>
+
+<dialog id="scan">
+  <button class="close" aria-label="Close">×</button>
+  <h2>Bring your room</h2>
+  <ol>
+    <li><b>Scan it.</b> Use a scanning app on your phone, such as Scaniverse or Polycam. Walk slowly around the walls with the lights on.</li>
+    <li><b>Export a mesh.</b> Choose GLB if you can. OBJ, PLY and USDZ work too.</li>
+    <li><b>Drop it here.</b> It is cleaned up on your device and never uploaded.</li>
+  </ol>
+  <label class="dropzone"><input type="file" id="files" multiple accept=".glb,.gltf,.bin,.obj,.mtl,.ply,.usdz,.zip,image/*"><span><b>Choose a scan</b> or drop it anywhere</span></label>
+  <p id="scan-error" role="alert" hidden></p>
+  <button class="plain" id="messy">No scan? Try a messy one</button>
+</dialog>
+
+<dialog id="working">
+  <h2 id="work-title">Building your room</h2>
+  <div class="bar"><i id="work-bar"></i></div>
+  <p id="work-text" role="status"></p>
+</dialog>
+
+<dialog id="sharing">
+  <button class="close" aria-label="Close">×</button>
+  <h2>Share the dollhouse</h2>
+  <div class="split">
+    <img id="card-preview" alt="Preview of your postcard">
+    <div>
+      <label>Name <input id="share-title" maxlength="60"></label>
+      <label>Note <input id="share-note" maxlength="90" placeholder="Wish you were this small"></label>
+      <button class="big blue" id="save-card">Postcard</button>
+      <button class="plain" id="save-video">Spinning video</button>
+      <button class="plain" id="save-model">3D file (GLB, 1:24)</button>
+      <p id="share-status" role="status"></p>
+      <button class="plain" id="cancel-video" hidden>Stop filming</button>
+    </div>
+  </div>
+</dialog>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

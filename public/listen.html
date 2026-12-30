@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Dollhouse sounds: listening page</title>
+<style>
+  :root { color-scheme: light; --ink: #3b2a1d; --paper: #f3e9d8; --wood: #d9b98c; --edge: #9c7446; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 "Instrument Sans Variable", system-ui, sans-serif; }
+  main { max-width: 56rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 .4rem; text-wrap: balance; }
+  h2 { font-size: 1.1rem; margin: 2.2rem 0 .7rem; }
+  p { margin: 0 0 1rem; max-width: 40rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .7rem; }
+  button { font: inherit; color: inherit; text-align: left; padding: .7rem .9rem; min-height: 44px; border: 1px solid var(--edge); border-bottom-width: 3px; border-radius: 8px; background: var(--wood); cursor: pointer; }
+  button b { display: block; }
+  button:active, button[aria-pressed=true] { border-bottom-width: 1px; translate: 0 2px; background: #c79f69; }
+  :focus-visible { outline: 3px solid #1f5f6b; outline-offset: 2px; }
+  label { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin: .5rem 0; }
+  label span { min-width: 9rem; }
+  input[type=range] { flex: 1 1 14rem; min-height: 32px; accent-color: #7a5427; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dollhouse sounds</h1>
+  <p>Press each button several times: it should never repeat exactly, and never tire you. All of it is made in code.</p>
+  <label><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value="1"></label>
+  <label><span>Strength</span><input id="strength" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+  <label><span>Left to right</span><input id="pan" type="range" min="-1" max="1" step="0.01" value="0"></label>
+  <button id="mute" aria-pressed="false">Mute</button>
+  <h2>Single sounds</h2>
+  <div class="grid" id="sounds"></div>
+  <h2>Turntable</h2>
+  <label><span>Speed</span><input id="spin" type="range" min="0" max="9" step="0.05" value="0"></label>
+  <label><span>Notches while turning</span><input id="notches" type="checkbox" checked></label>
+  <h2>Room tone</h2>
+  <p>Very quiet on purpose. A far-off detail comes every 7 to 28 seconds.</p>
+  <div class="grid" id="moods"></div>
+</main>
+<script type="module">
+  import { createSound } from './sounds/sound.js';
+  const sound = createSound(), $ = id => document.getElementById(id);
+  const NOTES = {
+    lift: ['Lift', 'pick a tiny piece up'], place: ['Place', 'set it down on wood'], 'place-soft': ['Place, soft', 'on a rug or a bed'],
+    'lamp-on': ['Lamp on', 'tiny switch, warm bulb'], 'lamp-off': ['Lamp off', 'the glow sinks'], detent: ['Notch', 'one turntable tick'],
+    wall: ['Wall', 'a panel slides and stops'], brush: ['Brush', 'one cleaning stroke'], snap: ['Snap', 'the room settles into its box'],
+    paper: ['Paper', 'a card opens'], shutter: ['Shutter', 'postcard photo'], ribbon: ['Ribbon', 'sharing finished'],
+    undo: ['Undo', 'one step back'], nope: ['Nope', 'not possible'],
+  };
+  const button = (parent, title, note, press) => {
+    const b = document.createElement('button'), t = document.createElement('b');
+    t.textContent = title;
+    b.append(t, note);
+    b.onclick = () => { sound.wake(); press(b); };
+    $(parent).append(b);
+    return b;
+  };
+  for (const [name, [title, note]] of Object.entries(NOTES)) button('sounds', title, note, () => sound.play(name, { strength: +$('strength').value, pan: +$('pan').value }));
+  const moods = [['day', 'Day', 'light air, a knock elsewhere'], ['dusk', 'Dusk', 'darker, wood settling'], ['night', 'Night', 'deepest, a lamp humming'], ['off', 'Off', 'silence']].map(([name, title, note]) =>
+    button('moods', title, note, me => { sound.ambience(name); moods.forEach(b => b.setAttribute('aria-pressed', b === me)); }));
+  addEventListener('pointerdown', () => sound.wake());
+  addEventListener('keydown', () => sound.wake());
+  $('volume').oninput = e => sound.setVolume(+e.target.value);
+  $('mute').onclick = () => { const on = $('mute').getAttribute('aria-pressed') !== 'true'; $('mute').setAttribute('aria-pressed', on); sound.mute(on); };
+  document.addEventListener('visibilitychange', () => sound.sleep(document.hidden));
+  let before = performance.now(), angle = 0;
+  requestAnimationFrame(function frame(now) {
+    const speed = +$('spin').value;
+    angle += speed * Math.min(0.1, (now - before) / 1000);
+    before = now;
+    sound.spin(speed);
+    if (angle > Math.PI / 12) { angle %= Math.PI / 12; if ($('notches').checked) sound.play('detent', { strength: 0.3 + speed / 20 }); }
+    requestAnimationFrame(frame);
+  });
+</script>
+</body>
+</html>
