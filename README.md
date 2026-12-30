@@ -40,7 +40,7 @@ This is the way that worked for me, start to finish on an iPhone:
 6. Export the scan as **GLB** and save it to **Files** on the phone.
 7. On the phone, open [the dollhouse page](https://quentin-drucker.github.io/turn-my-room-into-a-dollhouse/), tap **Bring your room**, then **Choose a scan**, and pick the GLB file.
 
-A few seconds later the room is on the turntable. My 16 MB scan came out as a room of 4.0 × 3.8 × 2.5 m, or 16.6 × 15.9 × 10.4 cm as a miniature. The page keeps it in that browser, under *My scan*.
+A few seconds later the room is on the turntable. The page keeps it in that browser, under *My scan*.
 
 ## Which scanning app?
 
