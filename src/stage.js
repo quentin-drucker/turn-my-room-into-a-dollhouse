@@ -145,7 +145,7 @@ export function createStage(canvas) {
   const camera = new THREE.PerspectiveCamera(26, 1, 1, 130);
   const controls = new OrbitControls(camera, canvas);
   controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+  controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
   controls.enableDamping = true;
   controls.dampingFactor = 0.09;
   controls.screenSpacePanning = false;

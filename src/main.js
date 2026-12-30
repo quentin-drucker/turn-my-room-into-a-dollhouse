@@ -497,6 +497,10 @@ function listen() {
       return;
     }
     if (e.button !== 0 || touches.size > 1) return;
+    // Shift slides the view even from on top of the house. OrbitControls swaps the two when Shift is down.
+    const slide = e.shiftKey && e.pointerType === 'mouse';
+    stage.controls.mouseButtons.LEFT = slide ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+    if (slide) return;
     const piece = pieceUnder(e.clientX, e.clientY);
     if (!piece && !overHouse(e.clientX, e.clientY)) { pick(null); return; }
     e.stopImmediatePropagation();

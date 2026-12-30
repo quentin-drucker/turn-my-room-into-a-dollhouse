@@ -65,8 +65,8 @@ Phones without LiDAR work out depth from pictures alone, so bare walls may come 
 | Drag a piece | Drag a piece | Move it |
 | Click a piece | Tap a piece | Turn it, switch it on or put it away |
 | Scroll while holding a piece | | Turn it |
-| Drag the bench | One finger on the bench | Slide the view |
-| Right-drag | Slide two fingers | Look around |
+| Drag the bench, or `Shift`-drag anywhere | Two fingers anywhere | Move the view |
+| Right-drag | One finger beside the house | Look around |
 | Scroll | Pinch | Zoom |
 
 Keyboard: `←` `→` spin, `+` `-` zoom, `Ctrl Z` undo, `Delete` puts the chosen piece away, `N` picks the next piece, `Shift` with an arrow moves it.
