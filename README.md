@@ -28,6 +28,20 @@ It finds the floor, stands the room upright, squares the walls, sweeps up floati
 
 **Your scan never leaves your device.** Nothing is uploaded, and links inside a file are never followed. The page remembers your last scan in your own browser so that a reload does not lose it.
 
+## How I scanned my room
+
+This is the way that worked for me, start to finish on an iPhone:
+
+1. Install [Scaniverse](https://apps.apple.com/us/app/scaniverse-3d-scanner/id1541433223). It is free.
+2. Start a new scan and choose **Mesh**, *not* Splat. This matters: a splat is a cloud of colored specks, with no walls or floor to work with.
+3. For the size, choose **Large Object / Area**.
+4. Turn the lights on, then walk slowly around the room, covering the walls, the floor and the furniture.
+5. When it asks how to process the scan, choose **Area**.
+6. Export the scan as **GLB** and save it to **Files** on the phone.
+7. On the phone, open [the dollhouse page](https://quentin-drucker.github.io/turn-my-room-into-a-dollhouse/), tap **Bring your room**, then **Choose a scan**, and pick the GLB file.
+
+A few seconds later the room is on the turntable. My 16 MB scan came out as a room of 4.0 × 3.8 × 2.5 m, or 16.6 × 15.9 × 10.4 cm as a miniature. The page keeps it in that browser, under *My scan*.
+
 ## Which scanning app?
 
 Whatever the app, make a **mesh**, not a *splat*: splats do not work here.
@@ -80,6 +94,16 @@ Keyboard: `←` `→` spin, `+` `-` zoom, `Ctrl Z` undo, `Delete` puts the chose
 - **The miniature look** comes from the life-size tools beside the room. *Adjust* adds two optional effects, both off to start with: a depth-aware blur, as shallow as a real camera's a few inches from something tiny, and a hand-painted finish for scans.
 
 **Known limits:** OBJ and PLY files do not say which way is up, so now and then a room lands on its side; *Adjust* has a button to tip it. Gaussian splats are not supported. So far it has been tried with one real scan, a Scaniverse mesh of a bedroom-sized room on an iPhone; a much denser scan may run slowly on a phone.
+
+## What the first real scan taught me
+
+The generated test rooms all worked. Then I tried my own, and it came out nearly black, stopped the graphics, and after a reload even the sample rooms stayed empty. There were three separate faults:
+
+- **Too dark.** A scan's photos sit as patches on a black sheet. When the graphics card makes smaller copies of that sheet, black leaks into the patches. Indoor photos are also dim, and the toy's own light and shadow fell on top. Now the gaps are filled with the nearest color and dim photos are lifted, while white stays white.
+- **Too big.** A 16 MB file can hold photos that unpack to hundreds of megabytes, which is the likely reason the phone's graphics gave out. They are now opened one at a time and shrunk before the graphics card sees them.
+- **No way back.** The page opened the last scan before it drew anything, so one bad scan locked out every room. Now a sample room draws first, and a scan that did not survive its first moments waits behind a button until you ask for it.
+
+The same scan now opens on the same phone.
 
 ## Run it yourself
 
