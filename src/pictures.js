@@ -79,15 +79,17 @@ const luminance = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /**
  * Spreads each patch's color into the empty space around it, so the reduced versions a graphics card
- * makes do not mix in black. Returns the lift for the picture.
+ * makes do not mix in black, and notes the lift for the picture. uses: pairs of texture and geometry.
  */
-export function mendPicture(map, geometries) {
-  if (map.userData.lift) return map.userData.lift; // already mended
-  const { image } = map, used = geometries.filter(g => g.attributes.uv), corners = new Float32Array(used.reduce((n, g) => n + (g.index ?? g.attributes.uv).count * 2, 0));
+function mendPicture(image, uses) {
+  const uvOf = ([map, g]) => g.attributes[map.channel ? `uv${map.channel}` : 'uv'], used = uses.filter(uvOf);
+  const corners = new Float32Array(used.reduce((n, use) => n + (use[1].index ?? uvOf(use)).count * 2, 0)), at2 = new THREE.Vector2();
   let wraps = false, at = 0;
-  for (const { index, attributes: { uv } } of used) {
+  for (const use of used) {
+    const [map, { index }] = use, uv = uvOf(use);
+    if (map.matrixAutoUpdate) map.updateMatrix();
     for (let i = 0; i < (index ?? uv).count; i++) {
-      const k = index ? index.getX(i) : i, u = uv.getX(k), v = uv.getY(k);
+      const { x: u, y: v } = at2.fromBufferAttribute(uv, index ? index.getX(i) : i).applyMatrix3(map.matrix);
       if (!(u > -0.01 && v > -0.01 && u < 1.01 && v < 1.01)) wraps = true;
       corners[at++] = u; corners[at++] = map.flipY ? 1 - v : v;
     }
@@ -119,8 +121,18 @@ export function mendPicture(map, geometries) {
   for (const l of levels) { g.drawImage(l, 0, 0, width, height); l.width = 0; }
   g.fillStyle = c.setRGB(...mean).getStyle(); g.fillRect(0, 0, width, height);
   g.globalCompositeOperation = 'source-over';
-  map.dispose(); map.image = canvas; map.needsUpdate = true;
-  return map.userData.lift = liftFor(luminance(...mean));
+  for (const [map] of uses) { map.dispose(); map.image = canvas; map.needsUpdate = true; map.userData.lift = liftFor(luminance(...mean)); }
+}
+
+/** Mends every picture of an untouched scan, once. Several textures can share one picture, each using other parts of it. */
+export function mendPictures(source) {
+  const pictures = new Map();
+  source.traverse(o => {
+    for (const { map } of [o.material ?? []].flat()) {
+      if (map?.image?.width && !map.userData.lift) pictures.set(map.image, [...pictures.get(map.image) ?? [], [map, o.geometry]]);
+    }
+  });
+  for (const [image, uses] of pictures) mendPicture(image, uses);
 }
 
 /** The same lift for a scan that is colored point by point. */

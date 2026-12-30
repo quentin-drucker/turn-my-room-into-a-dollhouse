@@ -10,7 +10,7 @@ import { createSound } from './sound.js';
 import { loadScan, cleanScan, makeMessyScan } from './scan.js';
 import { makePostcard, POSTCARD_PICTURE, canRecord, recordSpin, exportMiniature, shareOrSave, safeName } from './share.js';
 import { keepScan, storedScan, hasScan, forgetScan } from './store.js';
-import { mendPicture, colorLift, shrinkPictures } from './pictures.js';
+import { mendPictures, colorLift, shrinkPictures } from './pictures.js';
 
 const $ = id => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -42,7 +42,7 @@ function remember() {
 }
 function save() {
   write('dollhouse-settings', settings);
-  if (roomId === 'scan' && scan.demo) return; // the demo must not overwrite the visitor's own room
+  if (roomId === 'scan' && scan.demo) { scan.state = snapshot(); return; } // the demo must not overwrite the visitor's own room
   const all = read('dollhouse-rooms') ?? {};
   all[roomId] = snapshot(); all.last = roomId;
   write('dollhouse-rooms', all);
@@ -105,9 +105,7 @@ function updateCut() {
 const glowUniform = { value: 0.3 };
 /** Scans carry flat phone photos. This turns them into something that looks brushed on. */
 function dress(root) {
-  const done = new Map(), onPicture = new Map();
-  root.traverse(o => { for (const m of [o.material ?? []].flat()) if (m.map?.image?.width) onPicture.set(m.map, [...onPicture.get(m.map) ?? [], o.geometry]); });
-  for (const [map, geometries] of onPicture) { mendPicture(map, geometries); map.anisotropy = 8; }
+  const done = new Map();
   root.traverse(o => {
     if (!o.isMesh && !o.isPoints) return;
     o.castShadow = o.receiveShadow = true;
@@ -115,6 +113,7 @@ function dress(root) {
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
     const swap = m => {
       if (done.has(m)) return done.get(m);
+      if (m.map) m.map.anisotropy = 8;
       const n = new THREE.MeshStandardMaterial({ map: m.map ?? null, color: m.color ?? '#fff', vertexColors: !!o.geometry.attributes.color, roughness: 0.92, side: THREE.FrontSide, alphaTest: m.alphaTest || 0 });
       const lift = { value: m.map?.userData.lift ?? (o.geometry.attributes.color ? colorLift(o.geometry.attributes.color) : 1) };
       n.onBeforeCompile = s => {
@@ -505,6 +504,7 @@ function listen() {
     if (!piece && !overHouse(e.clientX, e.clientY)) { pick(null); return; }
     e.stopImmediatePropagation();
     canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('quiet'); // no keyboard outline for a mouse
     canvas.focus({ preventScroll: true });
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, piece, moved: false };
     if (!piece) spinning = { x: e.clientX, y: e.clientY, at: performance.now() };
@@ -569,9 +569,17 @@ function listen() {
     bring([...e.dataTransfer.files]);
   });
   document.addEventListener('visibilitychange', () => { sound.sleep(document.hidden); stir(); });
-  addEventListener('resize', () => { if (!paused) { stage.resize(); stir(); } });
+  let wide = innerWidth;
+  addEventListener('resize', () => {
+    if (paused) return;
+    stage.resize(); stir();
+    if (innerWidth !== wide && matchMedia('(pointer: coarse)').matches) stage.frame(); // the phone was turned; a keyboard only changes the height
+    wide = innerWidth;
+  });
+  addEventListener('pagehide', () => flag.set('dollhouse-trying', false)); // leaving is not a crash
 }
 function keys(e) {
+  canvas.classList.remove('quiet');
   if (e.target.matches('input:not([type=range], [type=checkbox])') || document.querySelector('dialog[open]')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -597,7 +605,7 @@ function nudge(piece, right, near) {
   piece.offsets = piece.riders.map(r => r.obj.position.clone().sub(piece.obj.position));
   held = piece;
   const p = keepInside(to.x, to.z, innerSize(), Math.min(piece.margin, 1.2));
-  piece.land = new THREE.Vector3(p.x, groundAt(p.x, p.z, piece.obj.position.y), p.z);
+  piece.land = new THREE.Vector3(p.x, groundAt(p.x, p.z, falling.has(piece) ? piece.land.y : piece.obj.position.y), p.z);
   piece.before = before;
   drop();
 }
@@ -631,8 +639,8 @@ async function bring(files) {
     const source = await loadScan(files, (f, text) => progress(f * 0.45, text), { maxPixels: budget() });
     const name = scanName(files);
     await install(source, { name });
-    stored = await keepScan(files);
-    if (!stored) { await forgetScan(); say('This scan is too big to remember, so bring it again after a reload.', 7); }
+    stored = await Promise.race([keepScan(files), pause(20000)]) ?? false;
+    if (!stored) { await Promise.race([forgetScan(), pause(1000)]); say('This scan is too big to remember, so bring it again after a reload.', 7); }
   } catch (error) {
     console.warn(error);
     $('working').close();
@@ -665,6 +673,7 @@ function roomSized(result) {
 async function install(source, { turn: turnBy = 0, tip = 0, name, saved, quiet, demo = false }) {
   const result = roomSized(await cleanScan(tipped(source, tip), { turn: turnBy, onProgress: (f, text) => progress(0.45 + f * 0.55, text) }));
   if (![result.size.w, result.size.h, result.size.d].every(v => v > 0.01 && Number.isFinite(v))) throw new Error('No room was found in this file. Is it a scan of a whole room?');
+  mendPictures(source); // from the whole scan: tipping it brings back what was cut off as a ceiling
   dress(result.group);
   if (!quiet && roomId) remember();
   if (scan && scan.source !== source) throwAway(scan.source);
@@ -779,6 +788,11 @@ function showRaw(on) {
   if (on) {
     rawView = new THREE.Group();
     const copy = scan.source.clone();
+    // Photos as they are: under the toy's light a dim one would be nearly black
+    copy.traverse(o => {
+      const plain = m => (m.map || o.geometry.attributes.color ? new THREE.MeshBasicMaterial({ map: m.map, color: m.color, vertexColors: !!o.geometry.attributes.color, side: m.side, alphaTest: m.alphaTest }) : m);
+      if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(plain) : plain(o.material);
+    });
     rawView.add(copy);
     const box = new THREE.Box3().setFromObject(copy), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
     copy.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
@@ -870,7 +884,7 @@ function roomButtons() {
       if (id === roomId) return;
       if (id === 'stored') return openStored();
       save(); remember();
-      const saved = read('dollhouse-rooms')?.[id];
+      const saved = id === 'scan' && scan.demo ? scan.state : read('dollhouse-rooms')?.[id];
       show(id === 'scan' ? scan.clean : sample(id), saved);
       stage.frame(); sound.play('snap', { strength: 0.5 }); save();
     };
@@ -1018,6 +1032,8 @@ function tick(now) {
   if (roomId === 'scan') updateCut();
   const { renderer } = stage;
   if (renderer.getContext().isContextLost()) return;
+  // Before drawing: changing the size empties the view
+  if (gap > 34 && gap < 400) { if (++slow > 45) { slow = 0; stage.ease(); } } else slow = Math.max(0, slow - 1);
   try { stage.render(); } catch (error) {
     console.error(error);
     if (roomId !== 'scan') throw error;
@@ -1026,7 +1042,6 @@ function tick(now) {
   }
   if (onTrial && ++good > 40) trial(false);
   followPicked();
-  if (gap > 34 && gap < 400) { if (++slow > 45) { slow = 0; stage.ease(); } } else slow = Math.max(0, slow - 1);
 }
 
 async function begin() {

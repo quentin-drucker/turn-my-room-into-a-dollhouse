@@ -61,7 +61,7 @@ export async function loadScan(files, onProgress = () => {}, { maxPixels = Infin
   } catch (error) {
     if (error instanceof ScanError) throw error;
     console.warn(error);
-    if (error instanceof RangeError && /alloc|memory|array (buffer )?length|array size/i.test(error.message)) throw new ScanError('This scan is too large for this browser. Export it again with a lower quality.');
+    if (error instanceof RangeError && /alloc|memory|invalid array (buffer )?length|array size/i.test(error.message)) throw new ScanError('This scan is too large for this browser. Export it again with a lower quality.');
     throw new ScanError('This file could not be read. It may be damaged or incomplete. Try exporting the scan again, as GLB if you can.');
   } finally {
     for (const url of urls.values()) URL.revokeObjectURL(url);
