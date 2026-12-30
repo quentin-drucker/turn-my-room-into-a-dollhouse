@@ -77,9 +77,9 @@ Keyboard: `←` `→` spin, `+` `-` zoom, `Ctrl Z` undo, `Delete` puts the chose
 - **Cleanup** (`src/scan-core.js`) works on typed arrays. Surface directions, weighted by area, show which way is up and where the walls face. Connected pieces separate furniture from floating scraps. A million triangles took about a second on a desktop computer.
 - **Photos** (`src/pictures.js`) are shrunk before they reach the graphics card, to 12 million pixels on a phone. The gaps between patches are filled with nearby color, and dim ones are lifted.
 - **If the graphics give out**, the page restarts them with less detail. After a crash it opens a sample room, never the scan that caused it.
-- **The miniature look** is mostly the lens: a depth-aware blur as shallow as a real camera's a few inches from something tiny, beside life-size tools.
+- **The miniature look** comes from the life-size tools beside the room. *Adjust* adds two optional effects, both off to start with: a depth-aware blur, as shallow as a real camera's a few inches from something tiny, and a hand-painted finish for scans.
 
-**Known limits:** OBJ and PLY files do not say which way is up, so now and then a room lands on its side; *Adjust* has a button to tip it. Gaussian splats are not supported. A real iPhone scan crashed the first version. The fix has been tested in Chrome and in Safari's engine with a similar generated scan, not yet on an iPhone.
+**Known limits:** OBJ and PLY files do not say which way is up, so now and then a room lands on its side; *Adjust* has a button to tip it. Gaussian splats are not supported. So far it has been tried with one real scan, a Scaniverse mesh of a bedroom-sized room on an iPhone; a much denser scan may run slowly on a phone.
 
 ## Run it yourself
 

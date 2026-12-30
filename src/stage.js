@@ -82,7 +82,7 @@ const lens = {
       vec3 sum = texture2D(tDiffuse, vUv).rgb; float total = 1.;
       // A different spin per pixel turns repeated edges into fine grain
       float a = 6.2832 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))));
-      for (int i = 1; i <= TAPS; i++) {
+      if (amount > 0.) for (int i = 1; i <= TAPS; i++) {
         a += 2.39996;
         float r = sqrt(float(i) / float(TAPS)) * .017;
         vec2 uv = vUv + vec2(cos(a) / aspect, sin(a)) * r;
@@ -199,7 +199,7 @@ export function createStage(canvas) {
   });
 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
-  const scenePass = new ScenePass(scene, camera, small ? 2 : 4);
+  const scenePass = new ScenePass(scene, camera, 4);
   const lensPass = new ShaderPass({ ...lens, defines: { TAPS: small ? 32 : 72 } });
   lensPass.uniforms.tDepth.value = scenePass.target.depthTexture;
   composer.addPass(scenePass); composer.addPass(lensPass); composer.addPass(new OutputPass());

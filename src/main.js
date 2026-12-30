@@ -19,7 +19,7 @@ const canvas = $('view');
 const sound = createSound();
 
 // ---------- Settings and state ----------
-const DEFAULTS = { blur: 0.55, paint: 0.45, volume: 0.7, sound: true, auto: false, hour: 16.5 };
+const DEFAULTS = { blur: 0, paint: 0, volume: 0.7, sound: true, auto: false, hour: 16.5 };
 const read = key => { try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === 'object' ? v : null; } catch { return null; } };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode: play on without saving */ } };
 const settings = { ...DEFAULTS, ...read('dollhouse-settings') };
@@ -107,7 +107,7 @@ const glowUniform = { value: 0.3 };
 function dress(root) {
   const done = new Map(), onPicture = new Map();
   root.traverse(o => { for (const m of [o.material ?? []].flat()) if (m.map?.image?.width) onPicture.set(m.map, [...onPicture.get(m.map) ?? [], o.geometry]); });
-  for (const [map, geometries] of onPicture) mendPicture(map, geometries);
+  for (const [map, geometries] of onPicture) { mendPicture(map, geometries); map.anisotropy = 8; }
   root.traverse(o => {
     if (!o.isMesh && !o.isPoints) return;
     o.castShadow = o.receiveShadow = true;
