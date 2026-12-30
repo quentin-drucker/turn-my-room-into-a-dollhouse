@@ -48,7 +48,7 @@ button:disabled { opacity: .45; cursor: default; }
 svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #sound[aria-pressed=false] .waves { opacity: 0; }
 
-#panel { position: fixed; right: calc(var(--edge) + 82px); top: 92px; width: 268px; padding: 12px 16px 18px; display: grid; gap: 13px; }
+#panel { position: fixed; right: calc(var(--edge) + 82px); top: 92px; width: 268px; max-height: calc(100dvh - 104px); overflow-y: auto; z-index: 4; padding: 12px 16px 18px; display: grid; gap: 13px; }
 #panel header { display: flex; justify-content: space-between; align-items: center; margin-right: -6px; }
 h2 { font: 700 27px/1.15 var(--display); text-wrap: balance; }
 #panel h2 { font-size: 22px; }
@@ -93,6 +93,7 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 #held-tools button:hover { background: var(--yellow); }
 
 #toast { position: fixed; left: 50%; top: 104px; max-width: min(520px, calc(100vw - 32px)); padding: 11px 18px; border-radius: 7px; background: var(--navy); color: #fff; font-weight: 600; text-align: center; translate: -50% -14px; opacity: 0; transition: .25s; pointer-events: none; z-index: 5; }
+#toast button { pointer-events: auto; margin: 8px auto 0; }
 #toast.on { opacity: 1; translate: -50% 0; }
 #drop { position: fixed; inset: 14px; z-index: 20; display: grid; place-content: center; border: 4px dashed var(--yellow); border-radius: 14px; background: #1f6b5ce6; color: var(--yellow); font: 700 32px var(--display); pointer-events: none; }
 

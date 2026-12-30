@@ -9,7 +9,8 @@ import { PROPS } from './props.js';
 import { createSound } from './sound.js';
 import { loadScan, cleanScan, makeMessyScan } from './scan.js';
 import { makePostcard, POSTCARD_PICTURE, canRecord, recordSpin, exportMiniature, shareOrSave, safeName } from './share.js';
-import { keepScan, storedScan, forgetScan } from './store.js';
+import { keepScan, storedScan, hasScan, forgetScan } from './store.js';
+import { mendPicture, colorLift, shrinkPictures } from './pictures.js';
 
 const $ = id => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -19,16 +20,21 @@ const sound = createSound();
 
 // ---------- Settings and state ----------
 const DEFAULTS = { blur: 0.55, paint: 0.45, volume: 0.7, sound: true, auto: false, hour: 16.5 };
-const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+const read = key => { try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === 'object' ? v : null; } catch { return null; } };
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode: play on without saving */ } };
 const settings = { ...DEFAULTS, ...read('dollhouse-settings') };
 let stage, roomId, title = '', pieces = [], held = null, picked = null, angle = 0, speed = 0, spinning = null, paused = false;
-let scan = null; // { source, clean, turn, map, files? }
+let scan = null; // { key, source, clean, turn, tip, map, demo }
+let stored = false; // a scan of the visitor's own waits in this browser
+// Photos on a scan, in pixels: a phone's browser tab dies long before a computer's does
+const small = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
+const flag = { get: key => { try { return localStorage.getItem(key); } catch { return null; } }, set: (key, on) => { try { if (on) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch { /* private mode */ } } };
+const budget = () => (flag.get('dollhouse-light') ? 4e6 : small ? 12e6 : 67e6);
 const undoStack = [];
 const paintUniform = { value: settings.paint };
 
-const pieceState = () => pieces.map(p => ({ prop: p.prop, part: p.part, p: p.obj.position.toArray(), r: p.obj.rotation.y, lit: p.lit, away: p.away }));
-const snapshot = () => ({ roomId, title, hour: settings.hour, turn: scan?.turn ?? 0, tip: scan?.tip ?? 0, pieces: pieceState() });
+const pieceState = () => pieces.map(p => ({ prop: p.prop, part: p.part, p: (falling.has(p) ? p.land : p.obj.position).toArray(), r: p.obj.rotation.y, lit: p.lit, away: p.away }));
+const snapshot = () => ({ roomId, key: roomId === 'scan' ? scan.key : undefined, title, hour: settings.hour, turn: scan?.turn ?? 0, tip: scan?.tip ?? 0, pieces: pieceState() });
 function remember() {
   undoStack.push(snapshot());
   if (undoStack.length > 60) undoStack.shift();
@@ -36,6 +42,7 @@ function remember() {
 }
 function save() {
   write('dollhouse-settings', settings);
+  if (roomId === 'scan' && scan.demo) return; // the demo must not overwrite the visitor's own room
   const all = read('dollhouse-rooms') ?? {};
   all[roomId] = snapshot(); all.last = roomId;
   write('dollhouse-rooms', all);
@@ -95,9 +102,12 @@ function updateCut() {
   cut.cutOpen.value.fromArray(stage.wallsOpen());
 }
 
+const glowUniform = { value: 0.3 };
 /** Scans carry flat phone photos. This turns them into something that looks brushed on. */
 function dress(root) {
-  const done = new Map();
+  const done = new Map(), onPicture = new Map();
+  root.traverse(o => { for (const m of [o.material ?? []].flat()) if (m.map?.image?.width) onPicture.set(m.map, [...onPicture.get(m.map) ?? [], o.geometry]); });
+  for (const [map, geometries] of onPicture) mendPicture(map, geometries);
   root.traverse(o => {
     if (!o.isMesh && !o.isPoints) return;
     o.castShadow = o.receiveShadow = true;
@@ -106,12 +116,16 @@ function dress(root) {
     const swap = m => {
       if (done.has(m)) return done.get(m);
       const n = new THREE.MeshStandardMaterial({ map: m.map ?? null, color: m.color ?? '#fff', vertexColors: !!o.geometry.attributes.color, roughness: 0.92, side: THREE.FrontSide, alphaTest: m.alphaTest || 0 });
+      const lift = { value: m.map?.userData.lift ?? (o.geometry.attributes.color ? colorLift(o.geometry.attributes.color) : 1) };
       n.onBeforeCompile = s => {
         cutaway(s);
+        s.uniforms.lift = lift; s.uniforms.glow = glowUniform;
         s.uniforms.paint = paintUniform;
-        s.fragmentShader = 'uniform float paint;\n' + s.fragmentShader
+        s.fragmentShader = 'uniform float paint, lift, glow;\n' + s.fragmentShader
           .replace('#include <map_fragment>', '#ifdef USE_MAP\n diffuseColor *= texture2D(map, vMapUv, paint * 3.2);\n#endif')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * glow;') // the photo's own daylight
           .replace('#include <color_fragment>', `#include <color_fragment>
+            diffuseColor.rgb = diffuseColor.rgb * lift / (1. + diffuseColor.rgb * (lift - 1.)); // white stays white
             { vec3 c = pow(max(diffuseColor.rgb, 0.), vec3(1. / 2.2));
               float l = dot(c, vec3(.3, .59, .11));
               c = mix(vec3(l), c, 1. + paint * .55);
@@ -148,17 +162,18 @@ function heightMapOf(root, size) {
 function show(room, saved) {
   drop();
   pick(null);
-  for (const p of pieces) if (p.prop) stage.house.remove(p.obj);
+  for (const p of pieces) if (p.prop) discard(p);
   roomId = room.id;
   stage.setRoom(room);
   title = saved?.title ?? room.name;
   $('title').value = title;
   pieces = (room.parts ?? []).map((obj, part) => ({ obj, part, prop: null, lit: false, away: false }));
-  room.home?.forEach((h, i) => { room.parts[i].position.fromArray(h.p); room.parts[i].rotation.y = h.r; });
+  room.home?.forEach((h, i) => { room.parts[i].visible = true; room.parts[i].position.fromArray(h.p); room.parts[i].rotation.y = h.r; });
   setPieces(saved?.pieces ?? starter(room));
   const { w, h, d } = room.size, cm = v => (v * 100 / 24).toFixed(1);
   $('dims').textContent = `Real: ${w.toFixed(1)} × ${d.toFixed(1)} × ${h.toFixed(1)} m.\nHere: ${cm(w)} × ${cm(d)} × ${cm(h)} cm`;
   for (const b of $('rooms').children) b.setAttribute('aria-pressed', b.dataset.id === roomId);
+  showChosenRoom();
   $('paint-row').hidden = $('scan-tools').hidden = roomId !== 'scan';
   if (saved?.hour) setHour(saved.hour);
   stir(1.5);
@@ -180,12 +195,19 @@ function makePiece(id) {
   stage.house.add(obj);
   return { obj, prop: id, part: null, lit: false, away: false };
 }
+function discard(piece) {
+  piece.obj.removeFromParent(); falling.delete(piece);
+  piece.obj.traverse(o => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); });
+}
 function setPieces(list) {
-  for (const p of pieces) if (p.prop) stage.house.remove(p.obj);
+  if (!Array.isArray(list)) list = [];
+  for (const p of pieces) if (p.prop) discard(p);
   pieces = pieces.filter(p => !p.prop);
   for (const s of list) {
+    if (!s) continue;
     const piece = s.prop ? makePiece(s.prop) : pieces.find(p => p.part === s.part);
-    if (!piece || !s.p?.every(Number.isFinite)) continue;
+    if (!piece) continue;
+    if (!(s.p?.length === 3 && s.p.every(Number.isFinite))) { if (s.prop) discard(piece); continue; }
     if (s.prop) pieces.push(piece);
     piece.obj.position.fromArray(s.p); piece.obj.rotation.y = s.r || 0;
     piece.away = !!s.away; piece.obj.visible = !s.away;
@@ -210,6 +232,7 @@ function lamps() {
 }
 
 function restore(s) {
+  if (s.roomId === 'scan' && s.key !== scan?.key) return say('That step belonged to a scan that has been replaced.');
   if (s.roomId !== roomId) {
     if (s.roomId === 'scan') { if (!scan) return say('That scan has been replaced.'); show(scan.clean, s); }
     else show(sample(s.roomId), s);
@@ -219,6 +242,7 @@ function restore(s) {
   save();
 }
 function undo() {
+  if (held) return;
   const s = undoStack.pop();
   $('undo').disabled = !undoStack.length;
   if (!s) return;
@@ -298,14 +322,30 @@ function landing(x, y) {
   return { ...inside, y: moved ? 0 : Math.max(0, spot.y), soft };
 }
 
+/** Height of whatever is right below a point, looking down from `from`. */
+const DOWN = new THREE.Vector3(0, -1, 0), below = new THREE.Vector3();
+function groundAt(x, z, from) {
+  if (scan && roomId === 'scan') { const y = scan.map.at(x, z); return y > from + 0.1 ? from : y; } // slides under tables
+  const moving = new Set([held, ...held.riders]);
+  ray.set(stage.house.localToWorld(below.set(x, from + 0.1, z)), DOWN);
+  for (const hit of ray.intersectObjects(pieces.filter(p => !p.away && !moving.has(p) && !bulb(p)).map(p => p.obj), true)) {
+    if (hit.face && normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y > 0.75) return Math.max(0, stage.house.worldToLocal(hit.point).y);
+  }
+  return 0;
+}
+/** Whatever stands on a piece. */
+function ridersOf(piece) {
+  const roomBox = new THREE.Box3().setFromObject(piece.obj).expandByScalar(0.02), at = new THREE.Vector3();
+  return pieces.filter(p => p !== piece && !p.away && p.obj.position.y > Math.max(0.08, piece.obj.position.y + 0.05) && roomBox.containsPoint(p.obj.getWorldPosition(at)));
+}
+
 let ring;
 function hold(piece, x, y, before) {
   const box = new THREE.Box3().setFromObject(piece.obj), s = box.getSize(new THREE.Vector3());
   held = piece;
   piece.margin = piece.obj.userData.footprint ?? Math.min(s.x, s.z) / 2;
   // Whatever stands on it comes along
-  const roomBox = box.clone().expandByScalar(0.02), at = new THREE.Vector3();
-  piece.riders = pieces.filter(p => p !== piece && !p.away && p.obj.position.y > Math.max(0.08, piece.obj.position.y + 0.05) && roomBox.containsPoint(p.obj.getWorldPosition(at)));
+  piece.riders = ridersOf(piece);
   piece.offsets = piece.riders.map(r => r.obj.position.clone().sub(piece.obj.position));
   piece.before = before;
   // Keep the grip where the piece was taken, so it does not jump to the cursor
@@ -326,7 +366,8 @@ function drag(x, y) {
   const to = landing(x, y);
   if (!to) return;
   const p = keepInside(to.x + held.grip.x, to.z + held.grip.z, innerSize(), Math.min(held.margin, 1.2));
-  held.land.set(p.x, to.y, p.z); held.soft = to.soft;
+  // Judged below the piece itself: the cursor may hold it by the top, with something else behind
+  held.land.set(p.x, groundAt(p.x, p.z, Math.max(to.y, held.land.y)), p.z); held.soft = to.soft;
   stir();
 }
 function moveHeld(dt) {
@@ -374,7 +415,7 @@ function turnPiece(piece, by) {
 function addPiece(id) {
   if (pieces.filter(p => p.prop && !p.away).length >= MAX_PIECES) { sound.play('nope'); say(`The room is full at ${MAX_PIECES} pieces. Put one away first.`); return null; }
   const piece = makePiece(id);
-  if (bulb(piece)) { if (litCount() < MAX_LAMPS) light(piece, true); else say(`${MAX_LAMPS} lamps can be lit at once, so this one starts switched off.`); }
+  if (bulb(piece)) { if (litCount() < MAX_LAMPS) light(piece, true); else { light(piece, false); say(`${MAX_LAMPS} lamps can be lit at once, so this one starts switched off.`); } }
   piece.fresh = true;
   pieces.push(piece);
   return piece;
@@ -387,7 +428,7 @@ function placeFree(id) {
   let spot = { x: 0, z: 0 };
   for (let i = 0; i < 90; i++) {
     const a = i * 2.4, r = 0.17 * Math.sqrt(i) * 1.6, s = keepInside(Math.cos(a) * r, Math.sin(a) * r, innerSize(), margin);
-    const clear = pieces.every(p => p === piece || p.away || /rug|carpet/i.test(p.obj.name) || !new THREE.Box3().setFromObject(p.obj).expandByScalar(margin).containsPoint(stage.house.localToWorld(new THREE.Vector3(s.x, 0.05, s.z))));
+    const clear = pieces.every(p => p === piece || p.away || /rug|carpet/i.test(p.obj.name) || !new THREE.Box3().setFromObject(p.obj).expandByScalar(falling.has(p) ? margin + 0.2 : margin).containsPoint(stage.house.localToWorld(new THREE.Vector3(s.x, 0.05, s.z))));
     if (clear) { spot = s; break; }
     // Nowhere free: scatter instead of piling up
     if (i === 89) spot = keepInside((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, innerSize(), margin);
@@ -423,8 +464,12 @@ function toggleLight(piece) {
   lamps(); pick(piece); save();
 }
 function putAway(piece) {
+  if (!pieces.includes(piece)) return;
   remember();
-  piece.away = true; piece.obj.visible = false;
+  // What stood on it goes along, rather than hang in the air
+  for (const p of [piece, ...ridersOf(piece)]) {
+    if (p.prop) { pieces.splice(pieces.indexOf(p), 1); discard(p); } else { p.away = true; p.obj.visible = false; }
+  }
   sound.play('lift'); lamps(); pick(null); save();
 }
 
@@ -515,23 +560,42 @@ function listen() {
   addEventListener('drop', e => {
     if (!files(e)) return;
     e.preventDefault(); dragDepth = 0; $('drop').hidden = true;
+    if (busy) return;
+    for (const d of document.querySelectorAll('dialog[open]')) d.close();
     bring([...e.dataTransfer.files]);
   });
   document.addEventListener('visibilitychange', () => { sound.sleep(document.hidden); stir(); });
   addEventListener('resize', () => { if (!paused) { stage.resize(); stir(); } });
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); say('The graphics were interrupted. Reload the page to carry on; your room is saved.', 20); });
 }
 function keys(e) {
-  if (e.target.matches('input') || document.querySelector('dialog[open]')) return;
+  if (e.target.matches('input:not([type=range], [type=checkbox])') || document.querySelector('dialog[open]')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches('input')) return;
   const way = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-  if (way) { e.preventDefault(); speed = way * 1.3; }
+  if (e.shiftKey && picked && e.key.startsWith('Arrow')) { e.preventDefault(); nudge(picked, way ?? 0, { ArrowUp: -1, ArrowDown: 1 }[e.key] ?? 0); }
+  else if (e.key.toLowerCase() === 'n') {
+    const open = pieces.filter(p => !p.away);
+    if (open.length) { pick(open[(open.indexOf(picked) + 1) % open.length]); sound.play('lift', { strength: 0.15 }); }
+  } else if (way) { e.preventDefault(); speed = way * 1.3; }
   else if (e.key === '+' || e.key === '=') zoom(0.88);
   else if (e.key === '-') zoom(1.14);
   else if (e.key === 'Escape') { pick(null); $('panel').hidden = true; $('adjust').setAttribute('aria-expanded', false); }
   else if (picked && (e.key === 'Delete' || e.key === 'Backspace')) putAway(picked);
   stir(1);
+}
+/** Moves a piece 10 cm by keyboard, as seen from the front of the view. */
+function nudge(piece, right, near) {
+  const before = snapshot(), to = new THREE.Vector3(right, 0, near).applyAxisAngle(THREE.Object3D.DEFAULT_UP, stage.controls.getAzimuthalAngle() - angle).multiplyScalar(0.1).add(piece.obj.position);
+  const size = new THREE.Box3().setFromObject(piece.obj).getSize(new THREE.Vector3());
+  piece.margin = piece.obj.userData.footprint ?? Math.min(size.x, size.z) / 2;
+  piece.riders = ridersOf(piece);
+  piece.offsets = piece.riders.map(r => r.obj.position.clone().sub(piece.obj.position));
+  held = piece;
+  const p = keepInside(to.x, to.z, innerSize(), Math.min(piece.margin, 1.2));
+  piece.land = new THREE.Vector3(p.x, groundAt(p.x, p.z, piece.obj.position.y), p.z);
+  piece.before = before;
+  drop();
 }
 function zoom(k) {
   const { camera, controls } = stage, off = camera.position.clone().sub(controls.target);
@@ -551,17 +615,20 @@ function progress(fraction, text) {
   if (text && $('work-text').textContent !== text) { $('work-text').textContent = text; if (fraction > 0) sound.play('brush'); }
 }
 const scanName = files => files.find(f => /\.(glb|gltf|obj|ply|usdz)$/i.test(f.name))?.name.replace(/\.\w+$/, '').replace(/[-_]+/g, ' ') ?? 'My room';
+let busy = false;
 async function bring(files) {
-  if (!files.length) return;
+  if (!files.length || busy) return;
+  busy = true;
   $('scan-error').hidden = true;
   $('scan').close();
   $('work-title').textContent = 'Building your room';
   progress(0, 'Opening the scan'); $('working').showModal();
   try {
-    const source = await loadScan(files, (f, text) => progress(f * 0.45, text));
+    const source = await loadScan(files, (f, text) => progress(f * 0.45, text), { maxPixels: budget() });
     const name = scanName(files);
     await install(source, { name });
-    if (!await keepScan(files)) say('This scan is too big to remember, so bring it again after a reload.', 7);
+    stored = await keepScan(files);
+    if (!stored) { await forgetScan(); say('This scan is too big to remember, so bring it again after a reload.', 7); }
   } catch (error) {
     console.warn(error);
     $('working').close();
@@ -569,7 +636,7 @@ async function bring(files) {
     $('scan-error').hidden = false;
     sound.play('nope');
     $('scan').showModal();
-  } finally { $('working').close(); }
+  } finally { busy = false; $('working').close(); }
 }
 /** The ways a room can lie on its side. Some file types do not say which way is up. */
 const TIPS = [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [0, 3]];
@@ -591,7 +658,7 @@ function roomSized(result) {
   const warnings = k === 24 ? ['Read as a 1:24 model.'] : ['The file does not say how big the room is, so its size is a guess.'];
   return { group, size: { w: w * k, h: h * k, d: d * k }, report: { ...result.report, warnings } };
 }
-async function install(source, { turn: turnBy = 0, tip = 0, name, saved, quiet }) {
+async function install(source, { turn: turnBy = 0, tip = 0, name, saved, quiet, demo = false }) {
   const result = roomSized(await cleanScan(tipped(source, tip), { turn: turnBy, onProgress: (f, text) => progress(0.45 + f * 0.55, text) }));
   if (![result.size.w, result.size.h, result.size.d].every(v => v > 0.01 && Number.isFinite(v))) throw new Error('No room was found in this file. Is it a scan of a whole room?');
   dress(result.group);
@@ -599,7 +666,8 @@ async function install(source, { turn: turnBy = 0, tip = 0, name, saved, quiet }
   if (scan && scan.source !== source) throwAway(scan.source);
   if (scan) throwAway(scan.clean.group);
   const map = heightMapOf(result.group, result.size);
-  scan = { source, turn: turnBy, tip, map, report: result.report, clean: { ...boxed(result), id: 'scan', name } };
+  trial(true);
+  scan = { key: scan?.source === source ? scan.key : Date.now(), demo, source, turn: turnBy, tip, map, report: result.report, clean: { ...boxed(result), id: 'scan', name } };
   roomButtons();
   show(scan.clean, saved);
   if (!quiet) { stage.frame(); angle = calm ? 0 : -0.9; speed = 0; settleIn(); say(story(result.report), 9); }
@@ -621,7 +689,64 @@ function story(r) {
   return [text[0].toUpperCase() + text.slice(1), ...(r.warnings ?? [])].join(' ');
 }
 async function rebuildScan(turn, tip, saved) {
-  try { await install(scan.source, { turn, tip, name: scan.clean.name, saved, quiet: true }); } catch (error) { console.warn(error); say(error.message); }
+  if (busy) return;
+  busy = true;
+  $('work-title').textContent = 'Turning your room'; progress(0.45, 'Picking it up'); $('working').showModal();
+  try { await install(scan.source, { turn, tip, name: scan.clean.name, saved, quiet: true, demo: scan.demo }); } catch (error) { console.warn(error); say(error.message); }
+  finally { busy = false; $('working').close(); }
+}
+/** Opens the visitor's stored scan. Returns whether it worked. */
+async function reopen() {
+  const files = await storedScan(), saved = read('dollhouse-rooms')?.scan ?? {};
+  if (!files) return false;
+  await install(await loadScan(files, (f, text) => progress(f * 0.45, text), { maxPixels: budget() }), { turn: saved.turn, tip: saved.tip, name: scanName(files), saved: saved.pieces ? saved : undefined, quiet: true });
+  return true;
+}
+async function openStored() {
+  if (busy) return;
+  busy = true;
+  save(); if (roomId) remember();
+  $('work-title').textContent = 'Unpacking your room'; progress(0, 'Opening the scan'); $('working').showModal();
+  try { if (await reopen()) { stage.frame(); settleIn(); } } catch (error) { console.warn(error); say(error.message); sound.play('nope'); }
+  finally { busy = false; $('working').close(); }
+}
+
+// ---------- When the graphics give out ----------
+// A mark stays behind while a scan is new on screen. If the page dies meanwhile, the next visit finds it and starts with a sample room.
+let good = 0, onTrial = false, losses = 0;
+function trial(on) { onTrial = on; good = 0; flag.set('dollhouse-trying', on); }
+function lighten() {
+  flag.set('dollhouse-light', true);
+  stage.lighten();
+  if (scan) shrinkPictures(scan.source, budget());
+}
+function toSample(message) {
+  trial(false); losses = 0;
+  show(sample(), read('dollhouse-rooms')?.[ROOMS[0].id]);
+  stage.frame(); say(message, 12);
+}
+function guardGraphics() {
+  let waiting;
+  canvas.addEventListener('webglcontextlost', e => {
+    e.preventDefault();
+    if (filming) filming.abort();
+    // Phones also drop the graphics of a page in the background; that says nothing about the scan
+    if (!document.hidden && roomId === 'scan') { losses++; flag.set('dollhouse-light', true); }
+    say('The graphics stopped. Starting them again…', 20);
+    waiting = setTimeout(() => {
+      const again = Object.assign(document.createElement('button'), { textContent: 'Reload', className: 'plain', onclick: () => location.reload() });
+      say('The graphics did not come back. Your room is saved.', 3600); $('toast').append(again);
+    }, 5000);
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    clearTimeout(waiting);
+    stage.revive();
+    if (roomId === 'scan' && losses) {
+      lighten();
+      if (losses > 1) return toSample('This scan is too much for the graphics on this device, so here is a sample room.');
+    }
+    say(losses && roomId === 'scan' ? 'The graphics are back, with a little less detail.' : 'The graphics are back.'); stir(1);
+  });
 }
 function throwAway(root) {
   root.traverse(o => {
@@ -630,6 +755,8 @@ function throwAway(root) {
   });
 }
 async function messy() {
+  if (busy) return;
+  busy = true;
   $('scan').close();
   $('work-title').textContent = 'Building a messy scan';
   progress(0.05, 'Pretending to be a phone'); $('working').showModal();
@@ -637,9 +764,9 @@ async function messy() {
     await pause(60);
     const { group } = ROOMS[0].build();
     group.updateMatrixWorld(true);
-    await install(makeMessyScan(group, Math.floor(Math.random() * 1e6)), { name: 'Tidied-up scan' });
-    await forgetScan();
-  } catch (error) { console.warn(error); say(error.message); } finally { $('working').close(); }
+    await install(makeMessyScan(group, Math.floor(Math.random() * 1e6)), { name: 'Tidied-up scan', demo: true });
+    say(`${story(scan.report)} This demo is gone after a reload.`, 9);
+  } catch (error) { console.warn(error); say(error.message); } finally { busy = false; $('working').close(); }
 }
 let rawView = null;
 /** Hold to compare: the untouched scan, only shrunk to fit. */
@@ -716,6 +843,7 @@ function say(text, seconds = 4) {
 function setHour(h) {
   settings.hour = h; $('hour').value = h;
   stage.setTime(h);
+  glowUniform.value = 0.04 + 0.26 * THREE.MathUtils.smoothstep(h, 5, 9) * (1 - THREE.MathUtils.smoothstep(h, 17, 20.5));
   const whole = Math.floor(h * 4) / 4, hr = Math.floor(whole), min = (whole - hr) * 60;
   const text = hr === 24 ? 'Midnight' : `${hr % 12 || 12}${min ? `:${min}` : ''} ${hr < 12 ? 'am' : 'pm'}`;
   $('clock').textContent = text; $('hour').setAttribute('aria-valuetext', text);
@@ -730,12 +858,13 @@ function showSettings() {
   sound.setVolume(settings.volume); sound.mute(!settings.sound);
 }
 function roomButtons() {
-  const list = [...ROOMS.map(r => [r.id, r.name]), ...(scan ? [['scan', 'My scan']] : [])];
+  const list = [...ROOMS.map(r => [r.id, r.name]), ...(scan ? [['scan', scan.demo ? 'Demo scan' : 'My scan']] : []), ...(stored && (!scan || scan.demo) ? [['stored', 'My scan']] : [])];
   $('rooms').replaceChildren(...list.map(([id, name]) => {
     const b = Object.assign(document.createElement('button'), { textContent: name });
     b.dataset.id = id; b.setAttribute('aria-pressed', id === roomId);
     b.onclick = () => {
       if (id === roomId) return;
+      if (id === 'stored') return openStored();
       save(); remember();
       const saved = read('dollhouse-rooms')?.[id];
       show(id === 'scan' ? scan.clean : sample(id), saved);
@@ -743,6 +872,11 @@ function roomButtons() {
     };
     return b;
   }));
+  showChosenRoom();
+}
+function showChosenRoom() {
+  const row = $('rooms'), b = row.querySelector('[aria-pressed=true]');
+  if (b) row.scrollLeft = b.offsetLeft - row.offsetLeft - (row.clientWidth - b.offsetWidth) / 2;
 }
 function pictures() {
   const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -810,7 +944,10 @@ function buttons() {
   const reorient = (id, next) => { $(id).onclick = async () => {
     $(id).disabled = true; remember();
     const { turn: t, tip } = next(scan);
-    await rebuildScan(t, tip, { ...snapshot(), pieces: [] });
+    // A quarter turn takes the pieces along; tipped over, there is no telling where they belong
+    const placed = pieceState(), turned = tip === scan.tip ? placed.map(s => ({ ...s, p: [s.p[2], s.p[1], -s.p[0]], r: s.r + Math.PI / 2 })) : [];
+    await rebuildScan(t, tip, { ...snapshot(), pieces: turned });
+    if (placed.length && !turned.length) say('The pieces are put away, because the floor moved. Undo brings them back.', 6);
     sound.play('snap', { strength: 0.6 }); $(id).disabled = false;
   }; };
   reorient('quarter', s => ({ turn: (s.turn + 1) % 4, tip: s.tip }));
@@ -828,6 +965,8 @@ function buttons() {
   $('cancel-video').onclick = () => filming?.abort();
   $('save-model').onclick = async () => {
     shareStatus('Packing the 3D file');
+    const buttons = ['save-card', 'save-video', 'save-model'].map($);
+    buttons.forEach(b => { b.disabled = true; });
     // Hidden walls belong in the file; put-away pieces and the landing ring do not
     const leave = [ring, ...pieces.filter(p => p.away).map(p => p.obj)].map(o => [o, o.parent]);
     paused = true;
@@ -836,7 +975,7 @@ function buttons() {
       leave.forEach(([o]) => o.removeFromParent());
       const blob = await exportMiniature(stage.house);
       await hand(blob, 'glb');
-    } catch (error) { failed(error); } finally { leave.forEach(([o, parent]) => parent.add(o)); paused = false; stir(); }
+    } catch (error) { failed(error); } finally { leave.forEach(([o, parent]) => parent?.add(o)); paused = false; buttons.forEach(b => { b.disabled = false; }); stir(); }
   };
   $('sharing').onclose = () => filming?.abort();
   for (const d of document.querySelectorAll('dialog')) {
@@ -873,7 +1012,15 @@ function tick(now) {
   stage.table.updateMatrixWorld();
   if (stage.moveWalls(calm ? 1 : dt)) { sound.play('wall', { strength: 0.25 }); stir(1); }
   if (roomId === 'scan') updateCut();
-  stage.render();
+  const { renderer } = stage;
+  if (renderer.getContext().isContextLost()) return;
+  try { stage.render(); } catch (error) {
+    console.error(error);
+    if (roomId !== 'scan') throw error;
+    flag.set('dollhouse-light', true);
+    return toSample('This scan could not be drawn on this device, so here is a sample room.');
+  }
+  if (onTrial && ++good > 40) trial(false);
   followPicked();
   if (gap > 34 && gap < 400) { if (++slow > 45) { slow = 0; stage.ease(); } } else slow = Math.max(0, slow - 1);
 }
@@ -896,26 +1043,34 @@ async function begin() {
   ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48), new THREE.MeshBasicMaterial({ color: '#ffd65a', depthTest: false, transparent: true }));
   ring.rotation.x = -Math.PI / 2; ring.renderOrder = 9; ring.visible = false;
   stage.house.add(ring);
+  guardGraphics();
   buttons();
   await at(0.45, 'Gluing the furniture');
   const saved = read('dollhouse-rooms') ?? {};
-  const first = sample(saved.last);
-  show(first, saved[first.id]);
-  showSettings(); setHour(settings.hour); roomButtons();
+  const first = sample(saved.last), hour = settings.hour;
+  try { show(first, saved[first.id]); } catch (error) { console.warn(error); show(first); }
+  showSettings(); setHour(Number.isFinite(hour) ? hour : DEFAULTS.hour);
+  stored = await Promise.race([hasScan(), pause(2000)]) ?? false;
+  roomButtons();
+  // Running from here on, so that nothing a scan does can keep the sample rooms from showing
+  stage.frame(); listen();
+  if (flag.get('dollhouse-light')) stage.lighten();
+  requestAnimationFrame(tick);
   await at(0.75, 'Sorting the tiny things');
   tray(pictures());
-  if (saved.last === 'scan') {
-    const files = await storedScan();
-    try { if (files) { await at(0.85, 'Unpacking your room'); await install(await loadScan(files, () => {}), { ...saved.scan, name: scanName(files), saved: saved.scan, quiet: true }); } } catch (error) { console.warn(error); }
+  if (flag.get('dollhouse-trying')) {
+    // The page died the last time this scan came on
+    flag.set('dollhouse-light', true); trial(false);
+    if (stored) say('Your scan was too much for this device last time, so it opens with less detail now. It waits under "My scan".', 14);
+  } else if (saved.last === 'scan' && stored) {
+    await at(0.85, 'Unpacking your room');
+    busy = true;
+    try { await reopen(); stage.frame(); } catch (error) { console.warn(error); say(`Your scan did not open. ${error.message}`, 9); } finally { busy = false; }
   }
-  stage.frame();
-  listen();
   await at(0.95, 'Switching on the lamps');
-  stage.scene.updateMatrixWorld(); stage.moveWalls(1); stage.render();
+  stir(2);
   await at(1);
   clearTimeout(patience);
-  requestAnimationFrame(tick);
-  stir(2);
   uncover();
   $('welcome').showModal();
 }

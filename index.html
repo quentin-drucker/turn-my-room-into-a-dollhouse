@@ -36,7 +36,7 @@
   <button id="loading-skip" type="button" hidden>Skip the wait</button>
 </div>
 
-<canvas id="view" tabindex="0" aria-label="Your dollhouse on a turntable. Arrow keys turn it, plus and minus zoom."></canvas>
+<canvas id="view" tabindex="0" aria-label="Your dollhouse on a turntable. Arrow keys turn it, plus and minus zoom, N picks the next piece."></canvas>
 <div id="drop" hidden><p>Let go to build this room</p></div>
 
 <header id="tag">
@@ -84,9 +84,9 @@
 </footer>
 <p id="toast" role="status"></p>
 
-<dialog id="welcome">
+<dialog id="welcome" aria-labelledby="welcome-title">
   <button class="close" aria-label="Close">×</button>
-  <h2>Your room, small enough to pick up</h2>
+  <h2 id="welcome-title">Your room, small enough to pick up</h2>
   <p>Scan a room with your phone and this bench turns it into a miniature: straightened, trimmed and set on a turntable. Arrange it, light it, and send it to someone who misses the place. The scan never leaves your device.</p>
   <div class="how">
     <section><h3>What you see</h3><ul>
@@ -96,7 +96,7 @@
     <section class="mouse"><h3>With a mouse</h3><ul>
       <li><b>Drag the house</b> to spin it</li><li><b>Drag a piece</b> to move it, <b>click</b> it for more; scroll while holding to turn it</li>
       <li><b>Drag the bench</b> to slide the view</li><li><b>Right-drag</b> to look around, <b>scroll</b> to zoom</li>
-      <li><b>← →</b> spin, <b>+ −</b> zoom, <b>Ctrl Z</b> undo, <b>Delete</b> puts a piece away</li></ul></section>
+      <li><b>← →</b> spin, <b>+ −</b> zoom, <b>Ctrl Z</b> undo, <b>Delete</b> puts a piece away</li><li><b>N</b> picks the next piece, <b>Shift</b> with an arrow moves it</li></ul></section>
     <section class="touch"><h3>On a phone or tablet</h3><ul>
       <li><b>Drag the house</b> to spin it</li><li><b>Drag a piece</b> to move it, <b>tap</b> it for more</li>
       <li><b>Pull a piece up</b> out of the tray</li><li><b>One finger on the bench</b> slides the view</li>
@@ -105,11 +105,11 @@
   <div class="row"><button class="big yellow" id="start" autofocus>Start playing</button><button class="plain" id="start-scan">I have a scan</button></div>
 </dialog>
 
-<dialog id="scan">
+<dialog id="scan" aria-labelledby="scan-title">
   <button class="close" aria-label="Close">×</button>
-  <h2>Bring your room</h2>
+  <h2 id="scan-title">Bring your room</h2>
   <ol>
-    <li><b>Scan it.</b> Use a scanning app on your phone, such as Scaniverse or Polycam. Walk slowly around the walls with the lights on.</li>
+    <li><b>Scan it.</b> Use a scanning app on your phone, such as Scaniverse. Choose <b>mesh</b>, not splat. Walk slowly around the walls with the lights on.</li>
     <li><b>Export a mesh.</b> Choose GLB if you can. OBJ, PLY and USDZ work too.</li>
     <li><b>Drop it here.</b> It is cleaned up on your device and never uploaded.</li>
   </ol>
@@ -118,15 +118,15 @@
   <button class="plain" id="messy">No scan? Try a messy one</button>
 </dialog>
 
-<dialog id="working">
+<dialog id="working" aria-labelledby="work-title">
   <h2 id="work-title">Building your room</h2>
   <div class="bar"><i id="work-bar"></i></div>
   <p id="work-text" role="status"></p>
 </dialog>
 
-<dialog id="sharing">
+<dialog id="sharing" aria-labelledby="sharing-title">
   <button class="close" aria-label="Close">×</button>
-  <h2>Share the dollhouse</h2>
+  <h2 id="sharing-title">Share the dollhouse</h2>
   <div class="split">
     <img id="card-preview" alt="Preview of your postcard">
     <div>

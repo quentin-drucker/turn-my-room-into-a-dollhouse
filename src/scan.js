@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as core from './scan-core.js';
+import { shrinkPictures, SmallPictureLoader } from './pictures.js';
 
 // ---------- loading ----------
 
@@ -21,7 +22,7 @@ class ScanError extends Error {}
  * Loads a dropped scan. Everything stays on the device: loaders may only read the dropped files and
  * data inside them, never an address on the network.
  */
-export async function loadScan(files, onProgress = () => {}) {
+export async function loadScan(files, onProgress = () => {}, { maxPixels = Infinity } = {}) {
   const model = MODEL_TYPES.map((type) => files.find((file) => extension(file.name) === type)).find(Boolean);
   if (!model) throw new ScanError(unsupportedMessage(files));
   if (files.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) {
@@ -46,7 +47,7 @@ export async function loadScan(files, onProgress = () => {}) {
     const buffer = await model.arrayBuffer();
     onProgress(0.3, 'Unpacking the scan');
     await pause();
-    const object = await PARSERS[extension(model.name)]({ buffer, files, manager, missing });
+    const object = await PARSERS[extension(model.name)]({ buffer, files, manager, missing, maxPixels });
     let count = 0;
     object.traverse((child) => { if (child.isMesh || child.isPoints) count += child.geometry.getAttribute('position')?.count ?? 0; });
     if (!count) throw new ScanError(EMPTY_MESSAGE);
@@ -54,12 +55,13 @@ export async function loadScan(files, onProgress = () => {}) {
       object.userData.missingFiles = [...missing];
       dropEmptyTextures(object);
     }
+    if (typeof document !== 'undefined') shrinkPictures(object, maxPixels);
     onProgress(1, 'Scan loaded');
     return object;
   } catch (error) {
     if (error instanceof ScanError) throw error;
     console.warn(error);
-    if (error instanceof RangeError) throw new ScanError('This scan is too large for this browser. Export it again with a lower quality.');
+    if (error instanceof RangeError && /alloc|memory|array (buffer )?length|array size/i.test(error.message)) throw new ScanError('This scan is too large for this browser. Export it again with a lower quality.');
     throw new ScanError('This file could not be read. It may be damaged or incomplete. Try exporting the scan again, as GLB if you can.');
   } finally {
     for (const url of urls.values()) URL.revokeObjectURL(url);
@@ -136,7 +138,18 @@ const PARSERS = {
   },
 };
 
-async function parseGltf({ buffer, files, manager }) {
+/** Only the photo matters here, so nothing else is decoded. Some exports keep it in the glow slot. */
+function onlyPhotos(json) {
+  for (const m of json.materials ?? []) {
+    const base = m.pbrMetallicRoughness ??= {}, old = m.extensions?.KHR_materials_pbrSpecularGlossiness;
+    if (!base.baseColorTexture && old?.diffuseTexture) base.baseColorTexture = old.diffuseTexture;
+    if (!base.baseColorTexture && m.emissiveTexture) { base.baseColorTexture = m.emissiveTexture; delete base.baseColorFactor; }
+    for (const key of ['normalTexture', 'occlusionTexture', 'emissiveTexture', 'emissiveFactor', 'extensions']) delete m[key];
+    delete base.metallicRoughnessTexture;
+  }
+}
+
+async function parseGltf({ buffer, files, manager, maxPixels }) {
   const json = gltfJson(buffer);
   const used = [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? [])];
   if (used.some((name) => name.includes('gaussian_splatting'))) throw new ScanError(SPLAT_MESSAGE);
@@ -150,6 +163,12 @@ async function parseGltf({ buffer, files, manager }) {
 
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const loader = new GLTFLoader(manager);
+  loader.register((parser) => {
+    onlyPhotos(parser.json);
+    const count = new Set((parser.json.materials ?? []).map((m) => m.pbrMetallicRoughness.baseColorTexture?.index).filter((i) => i >= 0)).size;
+    if (typeof document !== 'undefined') parser.textureLoader = new SmallPictureLoader(manager, maxPixels / Math.max(1, count));
+    return { name: 'photos-only' };
+  });
   let draco = null;
   if (used.includes('EXT_meshopt_compression') || used.includes('KHR_meshopt_compression')) {
     const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');

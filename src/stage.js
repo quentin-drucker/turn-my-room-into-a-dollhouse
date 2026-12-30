@@ -135,9 +135,12 @@ export function createStage(canvas) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#7f9a97');
   scene.fog = new THREE.Fog('#7f9a97', 34, 80);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  pmrem.dispose();
+  function reflections() {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+  }
+  reflections();
 
   const camera = new THREE.PerspectiveCamera(26, 1, 1, 130);
   const controls = new OrbitControls(camera, canvas);
@@ -190,7 +193,7 @@ export function createStage(canvas) {
   // A fixed pool: adding or removing lights would recompile every material mid-drag
   const bulbs = Array.from({ length: MAX_LAMPS }, (_, i) => {
     const l = new THREE.PointLight('#ffc27a', 0, 6, 1.7);
-    if (i < (small ? 1 : 2)) { l.castShadow = true; l.shadow.mapSize.setScalar(512); l.shadow.bias = -0.004; l.shadow.normalBias = 0.03; l.shadow.camera.near = 0.05; }
+    if (i < (small ? 1 : 2)) { l.castShadow = true; l.shadow.mapSize.setScalar(512); l.shadow.bias = -0.004; l.shadow.normalBias = 0.03; l.shadow.camera.near = 0.05; l.shadow.autoUpdate = false; l.shadow.needsUpdate = true; }
     house.add(l);
     return l;
   });
@@ -290,6 +293,7 @@ export function createStage(canvas) {
     bulbs.forEach((b, i) => {
       const l = lamps[i];
       b.intensity = l ? l.light.intensity * 3 : 0;
+      if (b.castShadow) b.shadow.autoUpdate = !!l; // six extra drawings of the room, even for a dark lamp
       if (!l) return;
       b.color.set(l.light.color); b.distance = l.light.distance * 1.6; b.position.copy(l.position);
     });
@@ -322,6 +326,14 @@ export function createStage(canvas) {
     renderer, scene, camera, controls, table, house, notchCount,
     get radius() { return radius; }, get room() { return room; },
     setRoom, setTime, setLamps, setBlur: v => { blur = v; }, moveWalls, wallsOpen, unfold, frame, resize, render, snapshot,
+    /** After the graphics card dropped everything: remake what was drawn only once. */
+    revive() { reflections(); for (const b of bulbs) if (b.castShadow) b.shadow.needsUpdate = true; resize(); },
+    /** Settles for less, for a device that ran out of memory. */
+    lighten() {
+      quality = Math.min(quality, 1.2);
+      sun.shadow.mapSize.setScalar(1024); sun.shadow.map?.dispose(); sun.shadow.map = null;
+      resize();
+    },
     /** Trades sharpness for speed when frames come in slowly. */
     ease() { if (quality > 0.9) { quality = Math.max(0.9, quality * 0.82); resize(); } },
   };

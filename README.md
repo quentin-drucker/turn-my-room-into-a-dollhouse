@@ -20,13 +20,28 @@ No scan needed to start: three furnished rooms are waiting. Turn your sound on.
 
 (This pair is the built-in demo, a sample room roughed up to look like a phone scan.)
 
-1. Scan a room with an app such as Scaniverse or Polycam.
+1. Scan a room with a free app ([which one?](#which-scanning-app)).
 2. Export it as **GLB** if you can. glTF, OBJ, PLY and USDZ also work.
-3. Drop the file on the page.
+3. Drop the file on the page, or open the page on your phone and choose the file there.
 
 It finds the floor, stands the room upright, squares the walls, sweeps up floating scraps, lifts off the ceiling and sets it all in a wooden box.
 
 **Your scan never leaves your device.** Nothing is uploaded, and links inside a file are never followed. The page remembers your last scan in your own browser so that a reload does not lose it.
+
+## Which scanning app?
+
+Whatever the app, make a **mesh**, not a *splat*: splats do not work here.
+
+| You have | Try | Good to know |
+|---|---|---|
+| **iPhone or iPad** | [Scaniverse](https://apps.apple.com/us/app/scaniverse-3d-scanner/id1541433223) | Free, exports GLB. Pick **Mesh**, then the size for a large object or area. Models with a LiDAR sensor (Pro iPhones since the 12 Pro, iPad Pro) capture whole rooms best. |
+| **iPhone or iPad with LiDAR**, second choice | [3d Scanner App](https://apps.apple.com/us/app/3d-scanner-app/id1419913995) | Free with paid extras, exports GLB, OBJ and glTF. |
+| **Android** | [Scaniverse](https://play.google.com/store/apps/details?id=com.nianticlabs.scaniverse&hl=en) | Free, lists GLB export. Check that your phone offers mesh scans. |
+| **Android**, second choice | [KIRI Engine](https://play.google.com/store/apps/details?id=com.kiriengine.app&hl=en) | Builds a mesh from photos, no LiDAR needed. Exports GLB and OBJ; the free version allows at least 3 exports a week. |
+| **Any phone** | [Polycam](https://poly.cam/pricing) | The free plan exports glTF. Its room mode needs a compatible iPhone or iPad. |
+| **No scanner at all** | The three sample rooms, or any 3D model of a room | *Bring your room* also has a pretend scan to try. |
+
+Phones without LiDAR work out depth from pictures alone, so bare walls may come out bumpy or with holes. Light the room well, move slowly and overlap your passes. Prices and limits are from the apps' own pages in December 2026 and may change.
 
 ## Things to do
 
@@ -54,15 +69,17 @@ It finds the floor, stands the room upright, squares the walls, sweeps up floati
 | Right-drag | Slide two fingers | Look around |
 | Scroll | Pinch | Zoom |
 
-Keyboard: `←` `→` spin, `+` `-` zoom, `Ctrl Z` undo, `Delete` puts the chosen piece away.
+Keyboard: `←` `→` spin, `+` `-` zoom, `Ctrl Z` undo, `Delete` puts the chosen piece away, `N` picks the next piece, `Shift` with an arrow moves it.
 
 ## How it works
 
 - **Three.js**, plain JavaScript and Vite. The rooms, furniture, textures and sounds are all made in code.
 - **Cleanup** (`src/scan-core.js`) works on typed arrays. Surface directions, weighted by area, show which way is up and where the walls face. Connected pieces separate furniture from floating scraps. A million triangles took about a second on a desktop computer.
+- **Photos** (`src/pictures.js`) are shrunk before they reach the graphics card, to 12 million pixels on a phone. The gaps between patches are filled with nearby color, and dim ones are lifted.
+- **If the graphics give out**, the page restarts them with less detail. After a crash it opens a sample room, never the scan that caused it.
 - **The miniature look** is mostly the lens: a depth-aware blur as shallow as a real camera's a few inches from something tiny, beside life-size tools.
 
-**Known limits:** OBJ and PLY files do not say which way is up, so now and then a room lands on its side; *Adjust* has a button to tip it. Gaussian splats are not supported. It has been tested with generated scans, not yet with one from a real phone.
+**Known limits:** OBJ and PLY files do not say which way is up, so now and then a room lands on its side; *Adjust* has a button to tip it. Gaussian splats are not supported. A real iPhone scan crashed the first version. The fix has been tested in Chrome and in Safari's engine with a similar generated scan, not yet on an iPhone.
 
 ## Run it yourself
 
