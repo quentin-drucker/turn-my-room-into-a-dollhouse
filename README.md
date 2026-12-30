@@ -4,9 +4,9 @@
 
 **Drop in a 3D scan of your room. Get a tiny one you can spin, light and share.**
 
-[![A miniature bedroom turns once on a wooden turntable as afternoon fades into lamplight](docs/loop.webp)](https://quentin-drucker.github.io/turn-my-room-into-a-dollhouse/)
+[![The trailer: a messy scan snaps into a tidy miniature, three rooms spin, furniture moves, and night falls](docs/trailer-loop.webp)](https://quentin-drucker.github.io/turn-my-room-into-a-dollhouse/trailer.mp4)
 
-### [Play it in your browser](https://quentin-drucker.github.io/turn-my-room-into-a-dollhouse/)
+### [Play it in your browser](https://quentin-drucker.github.io/turn-my-room-into-a-dollhouse/) · [Watch the trailer with sound](https://quentin-drucker.github.io/turn-my-room-into-a-dollhouse/trailer.mp4)
 
 No scan needed to start: three furnished rooms are waiting. Turn your sound on.
 
@@ -68,6 +68,10 @@ Phones without LiDAR work out depth from pictures alone, so bare walls may come 
 - **Fill it.** Ten tiny things to place, from a mushroom lamp and a sleeping cat to a dollhouse for the dollhouse.
 - **Light it.** The yellow ruler along the bottom is the day, from 6 am to midnight.
 - **Share it.** Save a printed-looking postcard, a video of one full turn, or a 3D file at true 1:24 scale.
+
+| | | |
+|:---:|:---:|:---:|
+| ![A crooked demo scan snaps into a tidy room](docs/clip-tidy.webp)<br>**Tidied up** | ![A kitchen spins and its near walls fold down](docs/clip-spin.webp)<br>**Walls fold away** | ![An attic goes from afternoon to lamplight](docs/clip-night.webp)<br>**Slide into evening** |
 
 ![The whole page, with the parts tray and the time ruler](docs/page.webp)
 
